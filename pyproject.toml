@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "django-events"
+version = "0.1.0"
+description = "Append-only, hash-chained audit/auth/access event trail for Django (GxP, FDA 21 CFR Part 11 style tamper evidence)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "django-events contributors" }]
+dependencies = [
+    "Django>=6.0",
+    "djangorestframework>=3.16",
+    "django-filter>=25.1",
+    "xhtml2pdf>=0.2.17",   # pdf_export (audit-trail PDF; pulls reportlab)
+]
+
+[project.urls]
+Homepage = "https://github.com/wservices/django-events"
+Repository = "https://github.com/wservices/django-events.git"
+
+[project.optional-dependencies]
+dev = [
+    "factory-boy>=3.3",
+    "django-environ>=0.14",
+    "psycopg[binary]>=3.2",   # test harness database driver (the migrations contain a Postgres view)
+]
+
+[tool.setuptools.packages.find]
+include = ["django_events*"]
+
+[tool.setuptools.package-data]
+django_events = [
+    "templates/**/*.html",
+    "fixtures/*.json",
+]

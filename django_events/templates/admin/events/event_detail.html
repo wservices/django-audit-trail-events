@@ -1,0 +1,173 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  {% if object %}
+  &rsaquo; <a href="{% url opts|admin_urlname:'change' object.pk|admin_urlquote %}">{{ object|truncatewords:"18" }}</a>
+  {% endif %}
+  &rsaquo; <a href="{% url opts|admin_urlname:'history' object_id|admin_urlquote %}">{% translate 'Event History' %}</a>
+  &rsaquo; {% translate 'Event Detail' %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "admin/events/_styles.html" %}
+
+<div id="content-main">
+
+  {# Event metadata #}
+  <div class="module ev-meta">
+    <h2>{% translate 'Event Information' %}</h2>
+    <dl>
+      <dt>{% translate 'Timestamp' %}</dt>
+      <dd>{{ event.timestamp|date:"Y-m-d H:i:s" }}</dd>
+      <dt>{% translate 'User' %}</dt>
+      <dd>{{ event.user_name }}{% if event.user_login %} ({{ event.user_login }}){% endif %}</dd>
+      <dt>{% translate 'Action' %}</dt>
+      <dd>
+        <span class="ev-badge {% if event.action == 1 %}ev-create{% elif event.action == 2 %}ev-update{% elif event.action == 3 %}ev-delete{% elif event.action == 4 %}ev-link{% elif event.action == 5 %}ev-unlink{% endif %}">
+          {{ event.get_action_display }}
+        </span>
+      </dd>
+      <dt>{% translate 'IP Address' %}</dt>
+      <dd>{{ event.remote_ip|default:"—" }}</dd>
+    </dl>
+  </div>
+
+  {# Changes (diff) #}
+  {% if changes %}
+  <div class="module">
+    <h2>{% translate 'Changes' %}</h2>
+    <table class="diff-table">
+      <thead>
+        <tr>
+          <th class="diff-op"></th>
+          <th>{% translate 'Field' %}</th>
+          <th>{% translate 'Old Value' %}</th>
+          <th>{% translate 'New Value' %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for change in changes %}
+        <tr class="{% if change.0 == '+' %}diff-add{% elif change.0 == '-' %}diff-del{% else %}diff-chg{% endif %}">
+          <td class="diff-op">{{ change.0 }}</td>
+          <td>{{ change.1 }}</td>
+          {% if change.0 == "~" %}
+            <td>{{ change.2|default:"—" }}</td>
+            <td>{{ change.3|default:"—" }}</td>
+          {% elif change.0 == "+" %}
+            <td>—</td>
+            <td>{{ change.2|default:"—" }}</td>
+          {% elif change.0 == "-" %}
+            <td>{{ change.2|default:"—" }}</td>
+            <td>—</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {# Object state at this event #}
+  {% if fields %}
+  <div class="module">
+    <h2>{% if object %}{% translate 'State at this Event vs. Current' %}{% else %}{% translate 'State at this Event' %}{% endif %}</h2>
+    <div class="legend">
+      {% if has_before %}<span class="swatch-event-changed">{% translate 'Changed by this event' %}</span>{% endif %}
+      {% if object %}<span class="swatch-changed">{% translate 'Differs from current' %}</span>{% endif %}
+      <span class="swatch-fk-ok">{% translate 'FK exists' %}</span>
+      <span class="swatch-fk-missing">{% translate 'FK missing' %}</span>
+    </div>
+    <table class="event-fields">
+      <thead>
+        <tr>
+          <th>{% translate 'Field' %}</th>
+          {% if has_before %}<th>{% translate 'Value before Event' %}</th>{% endif %}
+          <th>{% translate 'Value after Event' %}</th>
+          {% if object %}<th>{% translate 'Current Value' %}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in fields %}
+        <tr class="{% if f.changed %}field-changed{% elif f.event_changed %}field-event-changed{% endif %}">
+          <th>{{ f.verbose_name }}</th>
+          {% if has_before %}
+          <td>{{ f.before_display }}</td>
+          {% endif %}
+          <td>
+            {% if f.is_fk %}
+              <span class="{% if f.fk_exists %}fk-ok{% else %}fk-missing{% endif %}">
+                {{ f.display }}
+              </span>
+            {% else %}
+              {{ f.display }}
+            {% endif %}
+          </td>
+          {% if object %}
+          <td>{{ f.current_display }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if can_revert_before or can_revert_after %}
+      <tfoot>
+        <tr>
+          <th></th>
+          {% if has_before %}
+          <td>
+            {% if can_revert_before %}
+            <a href="revert/before/" class="button" style="padding: 6px 14px; font-size: 12px;">
+              {% translate 'Revert to version before event' %} &raquo;
+            </a>
+            {% endif %}
+          </td>
+          {% endif %}
+          <td>
+            {% if can_revert_after %}
+            <a href="revert/after/" class="button" style="padding: 6px 14px; font-size: 12px;">
+              {% translate 'Revert to version after event' %} &raquo;
+            </a>
+            {% endif %}
+          </td>
+          {% if object %}<td></td>{% endif %}
+        </tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% endif %}
+
+  {# M2M relationships #}
+  {% if m2m_integrity %}
+  <div class="module">
+    <h2>{% translate 'Many-to-Many Relationships' %}</h2>
+    {% for field_name, info in m2m_integrity.items %}
+    <h3>{{ info.verbose_name|capfirst }}</h3>
+    {% if info.entries %}
+    <ul>
+      {% for entry in info.entries %}
+      <li class="{% if entry.exists %}m2m-ok{% else %}m2m-missing{% endif %}">
+        {{ entry.display }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p><em>{% translate 'No relationships recorded.' %}</em></p>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if is_link_unlink %}
+  <p class="help">{% translate 'This event only changed M2M relationships. Use an Update/Create event to revert field values.' %}</p>
+  {% endif %}
+
+</div>
+{% endblock %}

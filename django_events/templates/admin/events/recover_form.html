@@ -1,0 +1,99 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'recover_list' %}">{% translate 'Recover Deleted' %}</a>
+  &rsaquo; {% translate 'Recover' %} #{{ event.object_id }}
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "admin/events/_styles.html" %}
+
+<div id="content-main">
+
+  {# Deletion info #}
+  <div class="module ev-meta">
+    <h2>{% translate 'Deletion Information' %}</h2>
+    <dl>
+      <dt>{% translate 'Deleted at' %}</dt>
+      <dd>{{ event.timestamp|date:"Y-m-d H:i:s" }}</dd>
+      <dt>{% translate 'Deleted by' %}</dt>
+      <dd>{{ event.user_name }}{% if event.user_login %} ({{ event.user_login }}){% endif %}</dd>
+      <dt>{% translate 'IP Address' %}</dt>
+      <dd>{{ event.remote_ip|default:"&mdash;" }}</dd>
+    </dl>
+  </div>
+
+  {# Object state before deletion #}
+  {% if fields %}
+  <div class="module">
+    <h2>{% translate 'Object State Before Deletion' %}</h2>
+    <table class="event-fields">
+      <thead>
+        <tr>
+          <th>{% translate 'Field' %}</th>
+          <th>{% translate 'Value' %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in fields %}
+        <tr>
+          <th>{{ f.verbose_name }}</th>
+          <td>
+            {% if f.is_fk %}
+              <span class="{% if f.fk_exists %}fk-ok{% else %}fk-missing{% endif %}">
+                {{ f.display }}
+              </span>
+            {% else %}
+              {{ f.display }}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {# M2M relationships #}
+  {% if m2m_integrity %}
+  <div class="module">
+    <h2>{% translate 'Many-to-Many Relationships' %}</h2>
+    {% for field_name, info in m2m_integrity.items %}
+    <h3>{{ info.verbose_name|capfirst }}</h3>
+    {% if info.entries %}
+    <ul>
+      {% for entry in info.entries %}
+      <li class="{% if entry.exists %}m2m-ok{% else %}m2m-missing{% endif %}">
+        {{ entry.display }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p><em>{% translate 'No relationships recorded.' %}</em></p>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# Recover button #}
+  <div class="submit-row" style="margin-top: 20px;">
+    <form method="post">
+      {% csrf_token %}
+      <p class="help" style="margin-bottom: 10px;">
+        {% translate 'Press the button below to recover this deleted object. Missing foreign key references (shown in red) will be set to empty.' %}
+      </p>
+      <input type="submit" value="{% translate 'Recover this object' %}" class="default">
+      <a href="{% url opts|admin_urlname:'recover_list' %}" style="margin-left: 10px;">{% translate 'Cancel' %}</a>
+    </form>
+  </div>
+
+</div>
+{% endblock %}

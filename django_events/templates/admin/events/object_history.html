@@ -1,0 +1,54 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block title %}Event history: {{ object }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'change' object.pk|admin_urlquote %}">{{ object|truncatewords:"18" }}</a>
+  &rsaquo; {% translate 'Event History' %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% include "admin/events/_styles.html" %}
+
+<div id="content-main">
+  {% if event_list %}
+  <p>{% translate 'Choose an event below to view details or revert to a previous version.' %}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>{% translate 'Timestamp' %}</th>
+        <th>{% translate 'User' %}</th>
+        <th>{% translate 'Action' %}</th>
+        <th>{% translate 'Description' %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in event_list %}
+      <tr>
+        <td>
+          <a href="{{ entry.event_id }}/">
+            {{ entry.timestamp|date:"Y-m-d H:i:s" }}
+          </a>
+        </td>
+        <td>{{ entry.user }}</td>
+        <td>
+          <span class="ev-badge {% if entry.action_code == 1 %}ev-create{% elif entry.action_code == 2 %}ev-update{% elif entry.action_code == 3 %}ev-delete{% elif entry.action_code == 4 %}ev-link{% elif entry.action_code == 5 %}ev-unlink{% endif %}">
+            {{ entry.action }}
+          </span>
+        </td>
+        <td>{{ entry.description }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>{% translate 'No events recorded for this object.' %}</p>
+  {% endif %}
+</div>
+{% endblock %}

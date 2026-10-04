@@ -1,0 +1,35 @@
+[
+  {"model": "django_events.eventcategory", "pk": 101, "fields": {"name": "Entity", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 103, "fields": {"name": "SystemSetting", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 105, "fields": {"name": "Language", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 107, "fields": {"name": "AuthToken", "etype": 2}},
+
+  {"model": "django_events.eventcategory", "pk": 161, "fields": {"name": "Ca", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 163, "fields": {"name": "UserCertificate", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 165, "fields": {"name": "KeySlot", "etype": 2}},
+
+  {"model": "django_events.eventcategory", "pk": 171, "fields": {"name": "User", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 173, "fields": {"name": "Group", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 175, "fields": {"name": "Permission", "etype": 2}},
+
+  {"model": "django_events.eventcategory", "pk": 401, "fields": {"name": "Manufacturer", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 403, "fields": {"name": "Terpene", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 405, "fields": {"name": "Product", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 407, "fields": {"name": "Study", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 409, "fields": {"name": "Symptom", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 411, "fields": {"name": "Effect", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 413, "fields": {"name": "TerpeneRule", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 415, "fields": {"name": "PatientFeedback", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 417, "fields": {"name": "SymptomScore", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 419, "fields": {"name": "Consent", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 421, "fields": {"name": "Prescription", "etype": 2}},
+  {"model": "django_events.eventcategory", "pk": 423, "fields": {"name": "PrescriptionSignature", "etype": 2}},
+
+  {"model": "django_events.eventcategory", "pk": 211, "fields": {"name": "Authentication", "etype": 3}},
+  {"model": "django_events.eventcategory", "pk": 215, "fields": {"name": "Access Control", "etype": 3}},
+
+  {"model": "django_events.eventcategory", "pk": 301, "fields": {"name": "Record Access", "etype": 4}},
+  {"model": "django_events.eventcategory", "pk": 303, "fields": {"name": "File Access", "etype": 4}},
+
+  {"model": "django_events.eventcategory", "pk": 901, "fields": {"name": "System", "etype": 1}}
+]

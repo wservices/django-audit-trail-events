@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtualenvs
+.venv/
+venv/
+
+# Django / local env
+.env
+.env.*
+!.env.example
+media/
+staticfiles/
+
+# CI scratch
+.ci-postgres-dir
+pg.env
+
+# Tooling
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/

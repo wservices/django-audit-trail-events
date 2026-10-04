@@ -1,0 +1,11 @@
+{% extends base_change_list_template|default:"admin/change_list.html" %}
+{% load i18n %}
+
+{% block object-tools-items %}
+{{ block.super }}
+{% if has_recover_permission %}
+<li>
+  <a href="recover/">{% blocktranslate with name=opts.verbose_name_plural %}Recover deleted {{ name }}{% endblocktranslate %}</a>
+</li>
+{% endif %}
+{% endblock %}

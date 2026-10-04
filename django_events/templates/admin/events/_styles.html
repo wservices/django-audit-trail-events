@@ -1,0 +1,153 @@
+<style>
+  /* ── Light-mode defaults (CSS custom properties) ── */
+  :root {
+    --ev-border: #ccc;
+    --ev-th-bg: #f8f9fa;
+    --ev-th-fg: var(--body-fg, #333);
+    --ev-td-fg: var(--body-fg, #333);
+    --ev-changed-bg: #fff3cd;
+    --ev-changed-fg: #664d03;
+    --ev-diff-add-bg: #d4edda;
+    --ev-diff-add-fg: #155724;
+    --ev-diff-del-bg: #f8d7da;
+    --ev-diff-del-fg: #721c24;
+    --ev-diff-chg-bg: #d6eaf8;
+    --ev-diff-chg-fg: #1a4971;
+    --ev-badge-exists-bg: #d4edda;
+    --ev-badge-exists-fg: #155724;
+    --ev-legend-changed-bg: #fff3cd;
+    --ev-legend-changed-fg: #664d03;
+  }
+
+  /* ── Dark-mode overrides ── */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ev-border: #444;
+      --ev-th-bg: #2a2a2a;
+      --ev-th-fg: #ddd;
+      --ev-td-fg: #ddd;
+      --ev-changed-bg: #4a3c00;
+      --ev-changed-fg: #ffe082;
+      --ev-diff-add-bg: #1b3a26;
+      --ev-diff-add-fg: #a5d6a7;
+      --ev-diff-del-bg: #3e1215;
+      --ev-diff-del-fg: #ef9a9a;
+      --ev-diff-chg-bg: #1a3348;
+      --ev-diff-chg-fg: #90caf9;
+      --ev-badge-exists-bg: #1b3a26;
+      --ev-badge-exists-fg: #a5d6a7;
+      --ev-legend-changed-bg: #4a3c00;
+      --ev-legend-changed-fg: #ffe082;
+    }
+  }
+  html[data-theme="dark"] {
+    --ev-border: #444;
+    --ev-th-bg: #2a2a2a;
+    --ev-th-fg: #ddd;
+    --ev-td-fg: #ddd;
+    --ev-changed-bg: #4a3c00;
+    --ev-changed-fg: #ffe082;
+    --ev-diff-add-bg: #1b3a26;
+    --ev-diff-add-fg: #a5d6a7;
+    --ev-diff-del-bg: #3e1215;
+    --ev-diff-del-fg: #ef9a9a;
+    --ev-diff-chg-bg: #1a3348;
+    --ev-diff-chg-fg: #90caf9;
+    --ev-badge-exists-bg: #1b3a26;
+    --ev-badge-exists-fg: #a5d6a7;
+    --ev-legend-changed-bg: #4a3c00;
+    --ev-legend-changed-fg: #ffe082;
+  }
+
+  /* ── Action badges ── */
+  .ev-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 3px;
+    font-size: 11px; font-weight: bold; color: #fff;
+  }
+  .ev-create  { background: #28a745; }
+  .ev-update  { background: #007bff; }
+  .ev-delete  { background: #dc3545; }
+  .ev-link    { background: #17a2b8; }
+  .ev-unlink  { background: #fd7e14; }
+
+  /* ── Event-fields table ── */
+  table.event-fields { width: 100%; border-collapse: collapse; }
+  table.event-fields th,
+  table.event-fields td {
+    padding: 6px 10px;
+    border: 1px solid var(--ev-border);
+    text-align: left;
+    vertical-align: top;
+    color: var(--ev-td-fg);
+  }
+  table.event-fields th {
+    background: var(--ev-th-bg);
+    color: var(--ev-th-fg);
+    width: 200px;
+  }
+
+  /* ── Diff table ── */
+  .diff-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+  .diff-table th,
+  .diff-table td {
+    padding: 4px 10px;
+    border: 1px solid var(--ev-border);
+    color: var(--ev-td-fg);
+  }
+  .diff-op { font-weight: bold; width: 30px; text-align: center; }
+  .diff-add { background: var(--ev-diff-add-bg); color: var(--ev-diff-add-fg); }
+  .diff-del { background: var(--ev-diff-del-bg); color: var(--ev-diff-del-fg); }
+  .diff-chg { background: var(--ev-diff-chg-bg); color: var(--ev-diff-chg-fg); }
+
+  /* ── Changed-field highlights ── */
+  .field-changed {
+    background: var(--ev-changed-bg) !important;
+    color: var(--ev-changed-fg);
+  }
+  .field-changed th { background: var(--ev-changed-bg) !important; color: var(--ev-changed-fg); }
+  .field-event-changed {
+    background: var(--ev-diff-chg-bg) !important;
+    color: var(--ev-diff-chg-fg);
+  }
+  .field-event-changed th { background: var(--ev-diff-chg-bg) !important; color: var(--ev-diff-chg-fg); }
+
+  /* ── FK / M2M integrity (icon-based) ── */
+  .fk-ok::before      { content: "\2713\0020"; /* checkmark + space */ }
+  .fk-missing::before { content: "\2717\0020"; /* ballot-x + space */ }
+  .fk-missing { opacity: 0.7; }
+  .m2m-ok::before      { content: "\2713\0020"; }
+  .m2m-missing::before { content: "\2717\0020"; }
+  .m2m-missing { text-decoration: line-through; opacity: 0.7; }
+
+  /* ── Recover badge ── */
+  .recover-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 3px;
+    font-size: 11px; font-weight: bold;
+  }
+  .badge-exists {
+    background: var(--ev-badge-exists-bg);
+    color: var(--ev-badge-exists-fg);
+  }
+
+  /* ── Legend swatches ── */
+  .legend { margin-bottom: 16px; }
+  .legend span {
+    display: inline-block; padding: 2px 8px; margin-right: 12px;
+    border-radius: 3px; font-size: 12px;
+  }
+  .legend .swatch-changed {
+    background: var(--ev-legend-changed-bg);
+    color: var(--ev-legend-changed-fg);
+  }
+  .legend .swatch-event-changed {
+    background: var(--ev-diff-chg-bg);
+    color: var(--ev-diff-chg-fg);
+  }
+  .legend .swatch-fk-ok::before { content: "\2713\0020"; }
+  .legend .swatch-fk-missing::before { content: "\2717\0020"; }
+
+  /* ── Metadata block ── */
+  .ev-meta { margin-bottom: 20px; }
+  .ev-meta dt { font-weight: bold; float: left; width: 120px; clear: left; }
+  .ev-meta dd { margin-left: 130px; margin-bottom: 4px; }
+</style>
