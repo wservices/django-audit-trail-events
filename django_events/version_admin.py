@@ -19,8 +19,8 @@ from decimal import Decimal
 
 from django.contrib import admin, messages
 from django.contrib.admin.utils import unquote
-from django.core.exceptions import PermissionDenied
-from django.http import HttpResponseRedirect
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.text import capfirst
@@ -346,13 +346,14 @@ class EventVersionAdmin:
 
         Returns the saved instance.
         """
-        from django_events.tracking import GLOBAL_EXCLUDED_FIELDS
+        from django_events.tracking import _excluded_fields_for
 
+        excluded = _excluded_fields_for(self.model)
         field_map = {f.name: f for f in self.model._meta.concrete_fields}
         kwargs = {}
 
         for field_name, value in snapshot.items():
-            if field_name in GLOBAL_EXCLUDED_FIELDS:
+            if field_name in excluded:
                 continue
             field_obj = field_map.get(field_name)
             if not field_obj:
@@ -479,8 +480,18 @@ class EventVersionAdmin:
         )
 
     def event_detail_view(self, request, object_id, event_id):
-        obj = self.get_object(request, unquote(object_id))
-        event = AuditEvent.objects.using(event_db()).get(id=event_id)
+        unquoted_id = unquote(object_id)
+        obj = self.get_object(request, unquoted_id)
+        if not self.has_view_or_change_permission(request, obj):
+            raise PermissionDenied
+        try:
+            event = AuditEvent.objects.using(event_db()).get(
+                id=event_id,
+                table_name=self._get_table_name(),
+                object_id=str(unquoted_id),
+            )
+        except (AuditEvent.DoesNotExist, ValidationError, ValueError):
+            raise Http404("Audit event not found.")
 
         # Target snapshot: what the object looked like at this event
         if event.action == AuditEvent.Action.DELETE:
@@ -494,10 +505,7 @@ class EventVersionAdmin:
             from django_events.tracking import _model_to_dict
             current_snapshot = _model_to_dict(obj)
 
-        has_perm = (
-            obj is not None
-            and request.user.has_perm(f"{self.opts.app_label}.change_{self.opts.model_name}")
-        )
+        has_perm = obj is not None and self.has_change_permission(request, obj)
         before_snapshot = event.object_before_change if event.action != AuditEvent.Action.CREATE else None
         can_revert_before = has_perm and bool(before_snapshot)
         can_revert_after = (
@@ -538,13 +546,24 @@ class EventVersionAdmin:
 
         *target* is ``"before"`` or ``"after"``.
         """
-        obj = self.get_object(request, unquote(object_id))
+        if target not in ("before", "after"):
+            raise Http404("Invalid revert target.")
+
+        unquoted_id = unquote(object_id)
+        obj = self.get_object(request, unquoted_id)
         if obj is None:
             return self._get_obj_does_not_exist_redirect(request, self.opts, object_id)
-        if not request.user.has_perm(f"{self.opts.app_label}.change_{self.opts.model_name}"):
+        if not self.has_change_permission(request, obj):
             raise PermissionDenied
 
-        event = AuditEvent.objects.using(event_db()).get(id=event_id)
+        try:
+            event = AuditEvent.objects.using(event_db()).get(
+                id=event_id,
+                table_name=self._get_table_name(),
+                object_id=str(unquoted_id),
+            )
+        except (AuditEvent.DoesNotExist, ValidationError, ValueError):
+            raise Http404("Audit event not found.")
 
         if target == "before":
             target_snapshot = event.object_before_change or {}
@@ -647,7 +666,14 @@ class EventVersionAdmin:
         if not (self.has_add_permission(request) and self.has_change_permission(request)):
             raise PermissionDenied
 
-        event = AuditEvent.objects.using(event_db()).get(id=event_id)
+        try:
+            event = AuditEvent.objects.using(event_db()).get(
+                id=event_id,
+                table_name=self._get_table_name(),
+                action=AuditEvent.Action.DELETE,
+            )
+        except (AuditEvent.DoesNotExist, ValidationError, ValueError):
+            raise Http404("Deletion event not found.")
         snapshot = event.object_before_change
 
         if not snapshot:

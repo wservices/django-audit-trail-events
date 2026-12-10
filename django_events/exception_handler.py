@@ -19,17 +19,18 @@ def audit_exception_handler(exc, context):
         return response
 
     try:
+        from django_events.middleware import sanitize_path
         from django_events.models import AuthEvent
         from django_events.services import log_auth
 
         request = context.get("request")
         user = getattr(request, "user", None) if request else None
         method = request.method if request else "?"
-        path = request.get_full_path() if request else "?"
+        path = sanitize_path(request.get_full_path()) if request else "?"
 
         detail = ""
         if hasattr(exc, "detail"):
-            detail = str(exc.detail) if not isinstance(exc.detail, (list, dict)) else str(exc.detail)
+            detail = str(exc.detail)[:500]
 
         description = f"Request not authorized: {method} {path} ({detail})"
 

@@ -44,6 +44,25 @@ _COLUMNS = [
 ]
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value) -> str:
+    """Neutralize spreadsheet formula injection (CSV/DDE injection)."""
+    text = "" if value is None else str(value)
+    stripped = text.lstrip(" ")
+    if stripped and stripped[0] in _FORMULA_PREFIXES:
+        # Allow plain negative numbers (e.g. -42, -3.14) without quoting.
+        if stripped[0] == "-":
+            try:
+                float(stripped)
+                return text
+            except ValueError:
+                pass
+        return "'" + text
+    return text
+
+
 def render_events_csv(events, *, category_map: dict, project_map: dict) -> str:
     """Render a list of Event model instances to CSV text.
 
@@ -62,7 +81,7 @@ def render_events_csv(events, *, category_map: dict, project_map: dict) -> str:
 
     for ev in events:
         writer.writerow([
-            col[1](ev, category_map=category_map, project_map=project_map)
+            _sanitize_csv_cell(col[1](ev, category_map=category_map, project_map=project_map))
             for col in _COLUMNS
         ])
 

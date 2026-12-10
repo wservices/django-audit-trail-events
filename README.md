@@ -11,7 +11,7 @@ What you get:
   unauthorized access, …), `AccessEvent` (record view/download/export).
   Rows are immutable: `save()` on an existing row and `delete()` raise; a
   mistake is corrected by a compensating entry.
-- **SHA-256 hash chains** per stream (`AuditEventChecksum`, …) with
+- **SHA-512 hash chains** per stream (`AuditEventChecksum`, …) with
   `manage.py generate_checksums` to seal and `manage.py verify_checksums`
   to detect tampering (exit 1 on a broken chain).
 - **Automatic change tracking** via signals for any model you register.
@@ -59,6 +59,10 @@ EVENT_DB_ALIAS = "default"   # collapse onto the primary database
 
 # Optional: logical database label written into the db_name field of rows.
 EVENT_DB_NAME = "myproject"
+
+# Optional: honor X-Forwarded-For / X-Real-IP when behind a trusted reverse proxy
+# (defaults to False, using REMOTE_ADDR so callers cannot spoof audit IPs).
+EVENT_TRUST_PROXY_HEADERS = False
 
 # Optional: automatic audit tracking for your models.
 EVENT_TRACKED_MODELS = [

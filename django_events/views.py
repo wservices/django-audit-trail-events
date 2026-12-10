@@ -1,10 +1,13 @@
 """Event audit trail API endpoints."""
 from __future__ import annotations
 
+from uuid import UUID
+
 from django.db.models import Q
 from django.http import HttpResponse
 from rest_framework import serializers as drf_serializers, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -14,13 +17,34 @@ from django_events.permissions import ModelPermission, effective_user
 from django_events.models import AuditEvent, AuthEvent, AccessEvent, Event, EventAction, EventCategory
 
 
+def _parse_int_param(value: str, name: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise DRFValidationError({name: f"Invalid integer value for '{name}'."})
+
+
+def _parse_uuid_param(value: str, name: str) -> str:
+    try:
+        return str(UUID(value))
+    except (TypeError, ValueError, AttributeError):
+        raise DRFValidationError({name: f"Invalid UUID value for '{name}'."})
+
+
+def _parse_date_prefix(value: str, name: str, *, start: bool) -> str:
+    try:
+        return UUID7.range_prefix(value, start=start)
+    except (TypeError, ValueError):
+        raise DRFValidationError({name: f"Invalid ISO date value for '{name}'."})
+
+
 # Mapping of unified-view ``event_type`` discriminator → the model perm
 # that grants visibility to *all* rows of that type (rather than just
 # rows belonging to the requesting user).
 _EVENT_TYPE_PERMS: dict[str, str] = {
-    "audit":  "event.view_auditevent",
-    "auth":   "event.view_authevent",
-    "access": "event.view_accessevent",
+    "audit":  "django_events.view_auditevent",
+    "auth":   "django_events.view_authevent",
+    "access": "django_events.view_accessevent",
 }
 
 
@@ -164,25 +188,25 @@ class _EventViewSetMixin:
         date_from = params.get("date_from")
         date_to = params.get("date_to")
         if date_from:
-            qs = qs.filter(id__gte=UUID7.range_prefix(date_from, start=True))
+            qs = qs.filter(id__gte=_parse_date_prefix(date_from, "date_from", start=True))
         if date_to:
-            qs = qs.filter(id__lte=UUID7.range_prefix(date_to, start=False))
+            qs = qs.filter(id__lte=_parse_date_prefix(date_to, "date_to", start=False))
 
         category = params.get("category")
         if category:
-            qs = qs.filter(category_id=category)
+            qs = qs.filter(category_id=_parse_int_param(category, "category"))
 
         action = params.get("action")
         if action:
-            qs = qs.filter(action=action)
+            qs = qs.filter(action=_parse_int_param(action, "action"))
 
         user_id = params.get("user_id")
         if user_id:
-            qs = qs.filter(user_id=user_id)
+            qs = qs.filter(user_id=_parse_uuid_param(user_id, "user_id"))
 
         project_id = params.get("project_id")
         if project_id and hasattr(qs.model, "project_id"):
-            qs = qs.filter(project_id=project_id)
+            qs = qs.filter(project_id=_parse_uuid_param(project_id, "project_id"))
 
         return qs
 
@@ -290,37 +314,42 @@ class EventViewSet(viewsets.ViewSet):
         date_from = params.get("date_from")
         date_to = params.get("date_to")
         if date_from:
-            qs = qs.filter(id__gte=UUID7.range_prefix(date_from, start=True))
+            qs = qs.filter(id__gte=_parse_date_prefix(date_from, "date_from", start=True))
             filters["From"] = date_from
         if date_to:
-            qs = qs.filter(id__lte=UUID7.range_prefix(date_to, start=False))
+            qs = qs.filter(id__lte=_parse_date_prefix(date_to, "date_to", start=False))
             filters["To"] = date_to
 
         event_type = params.get("event_type")
         if event_type:
+            if event_type not in _EVENT_TYPE_PERMS:
+                raise DRFValidationError({"event_type": "Invalid event_type."})
             qs = qs.filter(event_type=event_type)
             filters["Event type"] = event_type
 
         category = params.get("category")
         if category:
-            qs = qs.filter(category_id=category)
+            cat_int = _parse_int_param(category, "category")
+            qs = qs.filter(category_id=cat_int)
             cat_name = (
                 EventCategory.objects.using(event_db())
-                .filter(id=category)
+                .filter(id=cat_int)
                 .values_list("name", flat=True)
                 .first()
             )
-            filters["Category"] = cat_name or str(category)
+            filters["Category"] = cat_name or str(cat_int)
 
         action_param = params.get("action")
         if action_param:
-            qs = qs.filter(action=action_param)
-            filters["Action"] = action_param
+            action_int = _parse_int_param(action_param, "action")
+            qs = qs.filter(action=action_int)
+            filters["Action"] = str(action_int)
 
         project_id = params.get("project_id")
         if project_id:
-            qs = qs.filter(project_id=project_id)
-            filters["Project"] = project_id
+            project_uuid = _parse_uuid_param(project_id, "project_id")
+            qs = qs.filter(project_id=project_uuid)
+            filters["Project"] = project_uuid
 
         # ``user_id`` is allowed for any caller as long as they're either a
         # superuser or scoping the feed to their own id. This lets the SPA's
@@ -331,8 +360,9 @@ class EventViewSet(viewsets.ViewSet):
         # ignored — the existing perm-aware default filter then applies.
         user_id = params.get("user_id")
         if user_id and (user.is_superuser or str(user_id) == str(user.id)):
-            qs = qs.filter(user_id=user_id)
-            filters["User ID"] = user_id
+            user_uuid = _parse_uuid_param(user_id, "user_id")
+            qs = qs.filter(user_id=user_uuid)
+            filters["User ID"] = user_uuid
 
         return qs, filters
 

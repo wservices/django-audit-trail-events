@@ -53,7 +53,7 @@ def _config_limit(config: dict, default: int = 10) -> int:
 def load_recent_audit_events(user, widget, config):
     from django_events.models import AuditEvent
 
-    if not (user.is_superuser or user.has_perm("event.view_auditevent")):
+    if not (user.is_superuser or user.has_perm("django_events.view_auditevent")):
         raise PermissionDenied("Insufficient permissions to view audit events.")
 
     limit = _config_limit(config)

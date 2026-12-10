@@ -70,10 +70,10 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
                 <td><span class="field-label">Action</span><br/>{escape(action_label)}</td>
                 <td><span class="field-label">Category</span><br/>{escape(cat_name)}</td>
                 <td><span class="field-label">Remote IP</span><br/>{escape(ev.remote_ip or "")}</td>
-                <td><span class="field-label">ID</span><br/><b>{escape(ev.id)}</b></td>
+                <td><span class="field-label">ID</span><br/><b>{escape(str(ev.id))}</b></td>
               </tr>
               <tr>
-                <td><span class="field-label">User</span><br/>({ev.user_id or "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
+                <td><span class="field-label">User</span><br/>({escape(str(ev.user_id)) if ev.user_id else "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
                 <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}</td>
                 <td><span class="field-label">Project</span><br/>{escape(project_name)}</td>
                 <td><span class="field-label">Table</span><br/>{escape(ev.table_name or "")}</td>
@@ -94,10 +94,10 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
                 <td><span class="field-label">Action</span><br/>{escape(action_label)}</td>
                 <td><span class="field-label">Category</span><br/>{escape(cat_name)}</td>
                 <td><span class="field-label">Remote IP</span><br/>{escape(ev.remote_ip or "")}</td>
-                <td><span class="field-label">ID</span><br/><b>{escape(ev.id)}</b></td>
+                <td><span class="field-label">ID</span><br/><b>{escape(str(ev.id))}</b></td>
               </tr>
               <tr>
-                <td><span class="field-label">User</span><br/>({ev.user_id or "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
+                <td><span class="field-label">User</span><br/>({escape(str(ev.user_id)) if ev.user_id else "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
                 <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}</td>
                 <td colspan="2"><span class="field-label">Description</span><br/>{escape(ev.description or "")}</td>
                 <td colspan="2"><span class="field-label">Reason</span><br/>{escape(ev.reason_custom_text or "")}</td>
@@ -230,5 +230,6 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
 </html>"""
 
     buf = io.BytesIO()
-    pisa.CreatePDF(io.StringIO(html), dest=buf)
+    # Reject any external/local URI fetches from xhtml2pdf (SSRF / LFI guard).
+    pisa.CreatePDF(io.StringIO(html), dest=buf, link_callback=lambda uri, rel: "")
     return buf.getvalue()

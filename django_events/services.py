@@ -9,7 +9,7 @@ from typing import Any
 
 from django.http import HttpRequest
 
-from django_events.conf import event_db_name
+from django_events.conf import event_db, event_db_name
 from django_events.middleware import get_user_context, get_request_context, get_impersonation_context
 from django_events.models import (
     AccessEvent,
@@ -31,20 +31,13 @@ def _user_context_with_actor(user, actor_label: str | None) -> dict:
         context["user_name"] = actor_label
     return context
 
-# The DB alias to write events to.  Production: "event" (the locked-down
-# runtime role); tests can override via ``EVENT_DB_ALIAS`` in settings to
-# collapse onto the default DB.
-from django.conf import settings
-DB = getattr(settings, "EVENT_DB_ALIAS", "event")
-
-
 def _resolve_db_name(db_name: str | None) -> str:
     """Logical DB label written into rows; falls back to ``EVENT_DB_NAME``."""
     return event_db_name() if db_name is None else db_name
 
 
 def _get_or_create_category(name: str, etype: int) -> EventCategory:
-    cat, _ = EventCategory.objects.using(DB).get_or_create(
+    cat, _ = EventCategory.objects.using(event_db()).get_or_create(
         name=name, defaults={"etype": etype},
     )
     return cat
@@ -101,7 +94,7 @@ def log_audit(
         **get_impersonation_context(request),
         **get_request_context(request),
     )
-    event.save(using=DB)
+    event.save(using=event_db())
     return event
 
 
@@ -166,7 +159,7 @@ def log_auth(
         **get_impersonation_context(request),
         **get_request_context(request),
     )
-    event.save(using=DB)
+    event.save(using=event_db())
     return event
 
 
@@ -183,12 +176,16 @@ def log_access(
     user=None,
     request: HttpRequest | None = None,
     project_id: int | None = None,
+    description: str = "",
+    reason_id: int | None = None,
+    reason_custom_text: str | None = None,
     db_name: str | None = None,
     actor_label: str | None = None,
 ) -> AccessEvent:
     """Create an AccessEvent for record access.
 
-    Description is auto-generated as "{action_label} {category_name}".
+    When *description* is omitted, it is auto-generated as
+    ``"{action_label} {category_name}"``.
 
     ``actor_label`` names a machine actor and is stored in ``user_name``
     only when no authenticated user can be resolved.
@@ -202,10 +199,12 @@ def log_access(
         object_id=str(object_id),
         category=category,
         project_id=project_id,
-        description=f"{action_label} {category_name}",
+        description=description or f"{action_label} {category_name}",
+        reason_id=reason_id,
+        reason_custom_text=reason_custom_text,
         **_user_context_with_actor(user, actor_label),
         **get_impersonation_context(request),
         **get_request_context(request),
     )
-    event.save(using=DB)
+    event.save(using=event_db())
     return event

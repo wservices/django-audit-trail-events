@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import threading
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,20 +17,31 @@ from uuid import UUID
 from django.db import models
 from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 
+from django_events.conf import event_db
 from django_events.middleware import get_current_request, get_current_user, get_user_context, get_request_context, get_impersonation_context
 from django_events.models import AuditEvent, EventCategory
 
 logger = logging.getLogger(__name__)
 
-# See the matching comment in event/services.py — same override knob.
-from django.conf import settings
-DB = getattr(settings, "EVENT_DB_ALIAS", "event")
+# Thread-local storage for pre_save/pre_delete and M2M pre-signal snapshots.
+_snapshot_locals = threading.local()
 
-# Thread-local-like storage for pre_save/pre_delete snapshots keyed by (model, pk)
-_pre_snapshots: dict[tuple[str, str], dict] = {}
 
-# M2M pre-signal snapshots keyed by (model_name, pk, field_name)
-_m2m_pre_snapshots: dict[tuple[str, str, str], list] = {}
+def _pre_snapshots() -> dict[tuple[str, str], dict]:
+    store = getattr(_snapshot_locals, "pre_snapshots", None)
+    if store is None:
+        store = {}
+        _snapshot_locals.pre_snapshots = store
+    return store
+
+
+def _m2m_pre_snapshots() -> dict[tuple[str, str, str], list]:
+    store = getattr(_snapshot_locals, "m2m_pre_snapshots", None)
+    if store is None:
+        store = {}
+        _snapshot_locals.m2m_pre_snapshots = store
+    return store
+
 
 # Registry: model class -> category name
 _tracked_models: dict[type, str] = {}
@@ -41,6 +53,12 @@ _model_excluded_fields: dict[type, set[str]] = {}
 GLOBAL_EXCLUDED_FIELDS: set[str] = {
     # Sensitive
     "password",
+    "secret",
+    "secret_key",
+    "totp_secret",
+    "api_secret",
+    "passphrase",
+    "private_key",
     "encrypted_private_key",
     "private_key_data",
     # Timestamps redundant with the AuditEvent's own UUIDv7-encoded occurrence time.
@@ -251,7 +269,7 @@ def _generate_description(
 
 def _get_category(category_name: str) -> EventCategory:
     """Get or create an EventCategory."""
-    cat, _ = EventCategory.objects.using(DB).get_or_create(
+    cat, _ = EventCategory.objects.using(event_db()).get_or_create(
         name=category_name,
         defaults={"etype": EventCategory.EventType.AUDIT},
     )
@@ -288,7 +306,7 @@ def _on_pre_save(sender, instance, **kwargs):
 
     try:
         old = sender.objects.using(instance._state.db or "default").get(pk=instance.pk)
-        _pre_snapshots[_snapshot_key(instance)] = _model_to_dict(old)
+        _pre_snapshots()[_snapshot_key(instance)] = _model_to_dict(old)
     except sender.DoesNotExist:
         pass  # New object with manually set PK
     except Exception:
@@ -305,7 +323,7 @@ def _on_post_save(sender, instance, created, **kwargs):
         return
 
     key = _snapshot_key(instance)
-    before = _pre_snapshots.pop(key, None)
+    before = _pre_snapshots().pop(key, None)
     after = _model_to_dict(instance)
 
     if created:
@@ -317,7 +335,12 @@ def _on_post_save(sender, instance, created, **kwargs):
         changes = _compute_diff(before, after)
         if not changes:
             return  # No actual changes, skip event
-        state_before = before.get("status") if before else None
+        state_before = None
+        if before:
+            for state_field in STATE_FIELDS:
+                if state_field in before:
+                    state_before = str(before[state_field] or "")
+                    break
 
     state_after = _get_state(instance)
 
@@ -341,14 +364,14 @@ def _on_post_save(sender, instance, created, **kwargs):
             **_impersonation_fields(),
             **_request_fields(),
         )
-        event.save(using=DB)
+        event.save(using=event_db())
     except Exception:
         logger.exception("Failed to create AuditEvent for %s %s", category_name, instance.pk)
 
 
 def _on_pre_delete(sender, instance, **kwargs):
     """Capture the state of an object about to be deleted."""
-    _pre_snapshots[_snapshot_key(instance)] = _model_to_dict(instance)
+    _pre_snapshots()[_snapshot_key(instance)] = _model_to_dict(instance)
 
 
 def _on_post_delete(sender, instance, **kwargs):
@@ -361,7 +384,7 @@ def _on_post_delete(sender, instance, **kwargs):
         return
 
     key = _snapshot_key(instance)
-    before = _pre_snapshots.pop(key, None)
+    before = _pre_snapshots().pop(key, None)
 
     try:
         event = AuditEvent(
@@ -380,7 +403,7 @@ def _on_post_delete(sender, instance, **kwargs):
             **_impersonation_fields(),
             **_request_fields(),
         )
-        event.save(using=DB)
+        event.save(using=event_db())
     except Exception:
         logger.exception("Failed to create AuditEvent for %s delete %s", category_name, instance.pk)
 
@@ -414,14 +437,14 @@ def _on_m2m_changed(sender, instance, action, pk_set, model, **kwargs):
             )
         except Exception:
             current = []
-        _m2m_pre_snapshots[key] = current
+        _m2m_pre_snapshots()[key] = current
         return
 
     # Post-signals: create event
     if action not in ("post_add", "post_remove", "post_clear"):
         return
 
-    before = _m2m_pre_snapshots.pop(key, [])
+    before = _m2m_pre_snapshots().pop(key, [])
 
     try:
         after = sorted(
@@ -456,7 +479,7 @@ def _on_m2m_changed(sender, instance, action, pk_set, model, **kwargs):
             **_impersonation_fields(),
             **_request_fields(),
         )
-        event.save(using=DB)
+        event.save(using=event_db())
     except Exception:
         logger.exception(
             "Failed to create M2M AuditEvent for %s.%s", category_name, field_name,

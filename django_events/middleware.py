@@ -9,8 +9,45 @@ import re
 import threading
 import uuid
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from django.conf import settings
 from django.http import HttpRequest
+
+_SENSITIVE_QUERY_KEYS = frozenset({
+    "access_token",
+    "api_key",
+    "apikey",
+    "auth",
+    "authorization",
+    "code",
+    "key",
+    "otp",
+    "pass",
+    "passphrase",
+    "password",
+    "refresh_token",
+    "secret",
+    "session",
+    "signature",
+    "token",
+})
+
+
+def sanitize_path(full_path: str, max_length: int = 2048) -> str:
+    """Redact values of sensitive query parameters before logging a URL path."""
+    if not full_path:
+        return ""
+    if "?" not in full_path:
+        return full_path[:max_length]
+    parts = urlsplit(full_path)
+    pairs = parse_qsl(parts.query, keep_blank_values=True)
+    redacted = [
+        (k, "REDACTED" if k.lower() in _SENSITIVE_QUERY_KEYS else v)
+        for k, v in pairs
+    ]
+    cleaned = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(redacted), parts.fragment))
+    return cleaned[:max_length]
 
 _thread_locals = threading.local()
 
@@ -80,6 +117,8 @@ def parse_user_agent(ua: str) -> tuple[str, str]:
     if not ua:
         return ("", "")
 
+    ua = ua[:512]
+
     client_os = ""
     for pattern, label in _OS_PATTERNS:
         m = pattern.search(ua)
@@ -102,32 +141,25 @@ def parse_user_agent(ua: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 def client_ip(request) -> str:
-    """Return the real client IP, honoring reverse-proxy headers.
+    """Return the client IP.
 
-    Order:
-
-    1. ``X-Forwarded-For`` — leftmost entry is the original client when
-       the proxy is correctly configured to overwrite the header rather
-       than append to it.  Comma-separated chain ``client, proxy1, proxy2``.
-    2. ``X-Real-IP`` — single-value alternative some proxies use.
-    3. ``REMOTE_ADDR`` — falls back to the TCP peer (the proxy itself
-       when one is in front of Django).
-
-    The reverse proxy is assumed to strip any client-supplied
-    ``X-Forwarded-*`` headers before adding its own. Returns ``""`` if
-    nothing is set.
+    Uses ``REMOTE_ADDR`` by default so untrusted callers cannot spoof their
+    audit IP via ``X-Forwarded-For`` / ``X-Real-IP``. Set
+    ``EVENT_TRUST_PROXY_HEADERS = True`` when Django sits behind a trusted
+    reverse proxy that strips and overwrites those headers.
     """
     if request is None:
         return ""
-    xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if xff:
-        first = xff.split(",", 1)[0].strip()
-        if first:
-            return first
-    real = request.META.get("HTTP_X_REAL_IP", "").strip()
-    if real:
-        return real
-    return request.META.get("REMOTE_ADDR", "") or ""
+    if getattr(settings, "EVENT_TRUST_PROXY_HEADERS", False):
+        xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
+        if xff:
+            first = xff.split(",", 1)[0].strip()
+            if first:
+                return first[:45]
+        real = request.META.get("HTTP_X_REAL_IP", "").strip()
+        if real:
+            return real[:45]
+    return (request.META.get("REMOTE_ADDR", "") or "")[:45]
 
 
 def get_user_context(user=None) -> dict[str, Any]:
@@ -192,10 +224,10 @@ def get_request_context(request=None) -> dict[str, str]:
         # client_ip() walks X-Forwarded-For / X-Real-IP so the audit
         # trail records the original client, not the reverse proxy.
         "remote_ip": client_ip(request),
-        "client_os": client_os,
-        "client_browser": client_browser,
+        "client_os": client_os[:255],
+        "client_browser": client_browser[:255],
         "request_uuid": getattr(request, "request_id", None) or None,
-        "request_path": request.get_full_path()[:2048],
+        "request_path": sanitize_path(request.get_full_path()),
     }
 
 
@@ -247,7 +279,10 @@ class RequestIDMiddleware:
 
     def __call__(self, request):
         incoming = request.META.get("HTTP_X_REQUEST_ID")
-        request.request_id = uuid.UUID(incoming) if incoming else uuid.uuid4()
+        try:
+            request.request_id = uuid.UUID(incoming) if incoming else uuid.uuid4()
+        except (ValueError, AttributeError):
+            request.request_id = uuid.uuid4()
         response = self.get_response(request)
         response["X-Request-ID"] = str(request.request_id)
         return response
