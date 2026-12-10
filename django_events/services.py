@@ -27,7 +27,7 @@ def _user_context_with_actor(user, actor_label: str | None) -> dict:
     so the row still carries an attributable actor.
     """
     context = get_user_context(user)
-    if actor_label is not None and not context.get("user_id"):
+    if actor_label is not None and not context.get("user_id") and not context.get("user_login"):
         context["user_name"] = actor_label
     return context
 

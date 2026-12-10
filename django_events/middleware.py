@@ -162,17 +162,31 @@ def client_ip(request) -> str:
     return (request.META.get("REMOTE_ADDR", "") or "")[:45]
 
 
+def _uuid_or_none(value) -> uuid.UUID | None:
+    """Return *value* as a UUID, or None for non-UUID PKs (e.g. integer auth.User)."""
+    if isinstance(value, uuid.UUID):
+        return value
+    if isinstance(value, str):
+        try:
+            return uuid.UUID(value)
+        except ValueError:
+            return None
+    return None
+
+
 def get_user_context(user=None) -> dict[str, Any]:
     """Extract user fields for event creation.
 
     If user is None, tries to get it from the current thread-local request.
+    Supports both UUID-PK and integer-PK user models (non-UUID PKs store
+    ``user_id=None`` while still recording ``user_login`` and ``user_name``).
     """
     if user is None:
         user = get_current_user()
     if not user or not getattr(user, "is_authenticated", False):
         return {"user_id": None, "user_login": "", "user_name": ""}
     return {
-        "user_id": user.pk,
+        "user_id": _uuid_or_none(user.pk),
         "user_login": getattr(user, "username", ""),
         "user_name": user.get_full_name() if hasattr(user, "get_full_name") else "",
     }
@@ -202,7 +216,7 @@ def get_impersonation_context(request=None) -> dict[str, Any]:
         return empty
 
     return {
-        "impersonator_id": real_user.pk,
+        "impersonator_id": _uuid_or_none(real_user.pk),
         "impersonator_login": getattr(real_user, "username", ""),
         "impersonator_name": real_user.get_full_name() if hasattr(real_user, "get_full_name") else "",
     }

@@ -300,14 +300,17 @@ class EventViewSet(viewsets.ViewSet):
         filters: dict[str, str] = {}
 
         user = effective_user(request)
+        own_filter = (
+            Q(user_id=user.id)
+            if isinstance(user.id, UUID)
+            else Q(user_login=getattr(user, "username", ""))
+        )
         if not user.is_superuser:
             allowed_types = viewable_event_types(user)
             if allowed_types:
-                qs = qs.filter(
-                    Q(user_id=user.id) | Q(event_type__in=allowed_types)
-                )
+                qs = qs.filter(own_filter | Q(event_type__in=allowed_types))
             else:
-                qs = qs.filter(user_id=user.id)
+                qs = qs.filter(own_filter)
 
         params = request.query_params
 

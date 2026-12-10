@@ -24,6 +24,10 @@ What you get:
   `log_*` services attribute events without threading `request` through).
 - **Honeypot** view logging scanning/credential-stuffing as
   `AuthEvent(SIGN_IN_TRAP)`.
+- **Migration from `django-reversion`**: `manage.py migrate_reversion`
+  converts historical `reversion.Version` rows into immutable `AuditEvent`
+  records with preserved UUIDv7 timestamps, reconstructed diffs, secret
+  redaction, and idempotent re-runs (`--dry-run`, `--model`, `--seal`).
 - **Machine actors**: `log_audit` / `log_auth` / `log_access` accept
   `actor_label="token:…"` — stored in `user_name` when no authenticated user
   can be resolved (service-to-service call sites).
