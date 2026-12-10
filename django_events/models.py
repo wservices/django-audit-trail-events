@@ -6,12 +6,36 @@ evidence. Rows are never modified or deleted.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import base64
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
 
 from django.db import models
 
+from django_events.checksums import DIGEST_HEX_LENGTH
 from django_events.conf import event_db
 from django_events.fields import UUIDField
+
+
+def _canonical_value(val):
+    """Normalize a concrete field value for deterministic JSON hashing."""
+    if isinstance(val, (datetime, date)):
+        return val.isoformat()
+    if isinstance(val, Decimal):
+        return str(val)
+    if isinstance(val, UUID):
+        return str(val)
+    if isinstance(val, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(val)).decode("ascii")
+    if isinstance(val, dict):
+        return {str(k): _canonical_value(v) for k, v in sorted(val.items(), key=lambda item: str(item[0]))}
+    if isinstance(val, (list, tuple)):
+        return [_canonical_value(item) for item in val]
+    if isinstance(val, (int, float, str, bool)):
+        return val
+    return str(val)
 
 
 # ---------------------------------------------------------------------------
@@ -30,7 +54,8 @@ class EventRecord(models.Model):
 
     def save(self, *args, **kwargs):
         if self.pk and not kwargs.pop("_force_insert", False):
-            if self.__class__.objects.using(self._state.db or event_db()).filter(pk=self.pk).exists():
+            using = kwargs.get("using") or self._state.db or event_db()
+            if self.__class__.objects.using(using).filter(pk=self.pk).exists():
                 raise RuntimeError(f"{self.__class__.__name__} records are immutable.")
         super().save(*args, **kwargs)
 
@@ -46,22 +71,20 @@ class EventRecord(models.Model):
         return pk.datetime
 
     def canonical_data(self) -> str:
-        """Deterministic string of all non-None field values, sorted by key.
+        """Deterministic canonical JSON of all non-None concrete field values.
 
-        Rules:
-        - Attributes sorted by key; only values included.
-        - None values omitted; empty strings preserved.
-        - All values converted to strings and joined with '|'.
+        Using JSON keyed by concrete field ``attname`` (sorted) with
+        ``sort_keys=True`` avoids delimiter-collision ambiguity between
+        adjacent fields and guarantees identical output before save, after
+        save, and across database reloads.
         """
-        values = []
-        for key in sorted(self.__dict__):
-            if key.startswith("_"):
-                continue
-            val = self.__dict__[key]
+        payload = {}
+        for field in sorted(self._meta.concrete_fields, key=lambda f: f.attname):
+            val = getattr(self, field.attname)
             if val is None:
                 continue
-            values.append(str(val))
-        return "|".join(values)
+            payload[field.attname] = _canonical_value(val)
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 # ---------------------------------------------------------------------------
@@ -224,19 +247,15 @@ class AuditEvent(_CommonEventFields, EventRecord):
 
 
 class AuditEventChecksum(EventRecord):
-    """SHA-256 hash chain for AuditEvent integrity."""
+    """SHA-512 hash chain for AuditEvent integrity."""
 
     id = UUIDField(primary_key=True, editable=False, version=7, verbose_name="ID")
-    entry = models.CharField(max_length=64)
-    global_chain = models.CharField(max_length=64)
-    project_chain = models.CharField(max_length=64, blank=True, default="")
+    entry = models.CharField(max_length=DIGEST_HEX_LENGTH)
+    global_chain = models.CharField(max_length=DIGEST_HEX_LENGTH)
+    project_chain = models.CharField(max_length=DIGEST_HEX_LENGTH, blank=True, default="")
 
     class Meta:
         pass
-
-    def save(self, *args, **kwargs):
-        # Checksums are created after their event, so allow initial insert
-        models.Model.save(self, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -273,17 +292,14 @@ class AuthEvent(_CommonEventFields, EventRecord):
 
 
 class AuthEventChecksum(EventRecord):
-    """SHA-256 hash chain for AuthEvent integrity."""
+    """SHA-512 hash chain for AuthEvent integrity."""
 
     id = UUIDField(primary_key=True, editable=False, version=7, verbose_name="ID")
-    entry = models.CharField(max_length=64)
-    global_chain = models.CharField(max_length=64)
+    entry = models.CharField(max_length=DIGEST_HEX_LENGTH)
+    global_chain = models.CharField(max_length=DIGEST_HEX_LENGTH)
 
     class Meta:
         pass
-
-    def save(self, *args, **kwargs):
-        models.Model.save(self, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -323,18 +339,15 @@ class AccessEvent(_CommonEventFields, EventRecord):
 
 
 class AccessEventChecksum(EventRecord):
-    """SHA-256 hash chain for AccessEvent integrity."""
+    """SHA-512 hash chain for AccessEvent integrity."""
 
     id = UUIDField(primary_key=True, editable=False, version=7, verbose_name="ID")
-    entry = models.CharField(max_length=64)
-    global_chain = models.CharField(max_length=64)
-    project_chain = models.CharField(max_length=64, blank=True, default="")
+    entry = models.CharField(max_length=DIGEST_HEX_LENGTH)
+    global_chain = models.CharField(max_length=DIGEST_HEX_LENGTH)
+    project_chain = models.CharField(max_length=DIGEST_HEX_LENGTH, blank=True, default="")
 
     class Meta:
         pass
-
-    def save(self, *args, **kwargs):
-        models.Model.save(self, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------

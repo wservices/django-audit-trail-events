@@ -98,7 +98,9 @@ class UUIDField(models.UUIDField):
         *args,
         **kwargs,
     ):
-        if version:
+        if kwargs.get("null"):
+            kwargs.setdefault("default", None)
+        elif version:
             if version == 2:
                 raise ValidationError("UUID version 2 is not supported.")
             if version < 1 or version > 7:
@@ -114,6 +116,12 @@ class UUIDField(models.UUIDField):
             kwargs.setdefault("default", version_map[version])
         else:
             kwargs.setdefault("default", uuidv7)
+
+        if version:
+            if version == 2:
+                raise ValidationError("UUID version 2 is not supported.")
+            if version < 1 or version > 7:
+                raise ValidationError("UUID version must be between 1 and 7.")
 
         self._uuid_version = version or 7
         super().__init__(*args, **kwargs)
