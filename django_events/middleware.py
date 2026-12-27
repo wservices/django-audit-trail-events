@@ -35,6 +35,20 @@ _SENSITIVE_QUERY_KEYS = frozenset({
 })
 
 
+_SENSITIVE_KEY_PARTS = ("token", "secret", "passw", "passphrase", "credential", "signature", "session")
+_SENSITIVE_KEY_ENDINGS = ("key", "otp", "_code", "-code", "jwt")
+
+
+def _is_sensitive_key(name: str) -> bool:
+    """Whether a query parameter's name suggests a secret, such as ``mfa_token``."""
+    name = name.strip().lower()
+    return (
+        name in _SENSITIVE_QUERY_KEYS
+        or any(part in name for part in _SENSITIVE_KEY_PARTS)
+        or name.endswith(_SENSITIVE_KEY_ENDINGS)
+    )
+
+
 def sanitize_path(full_path: str, max_length: int = 2048) -> str:
     """Redact values of sensitive query parameters before logging a URL path."""
     if not full_path:
@@ -44,7 +58,7 @@ def sanitize_path(full_path: str, max_length: int = 2048) -> str:
     parts = urlsplit(full_path)
     pairs = parse_qsl(parts.query, keep_blank_values=True)
     redacted = [
-        (k, "REDACTED" if k.lower() in _SENSITIVE_QUERY_KEYS else v)
+        (k, "REDACTED" if _is_sensitive_key(k) else v)
         for k, v in pairs
     ]
     cleaned = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(redacted), parts.fragment))

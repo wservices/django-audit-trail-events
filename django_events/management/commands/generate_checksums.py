@@ -6,15 +6,24 @@ Each event type (Audit, Auth, Access) maintains its own hash chain:
 - project_chain: SHA-512(f"{previous_project_chain}|{entry}") scoped to project_id
 
 Run periodically (e.g. via cron) to seal new events into the chain.
+
+The chain follows the event ids, which carry the time. Events of the last
+``EVENT_SEAL_DELAY`` seconds (default 60) wait for the next run: one with an
+earlier id may still be on its way into the database. An event that appears
+later than that is left unsealed, and ``verify_checksums`` reports it.
 """
 from __future__ import annotations
 
+import time
+
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import connections, transaction
 from django.db.models import Exists, OuterRef
 
 from django_events.checksums import chain_hash, digest
 from django_events.conf import event_db
+from django_events.fields import UUID7
 from django_events.models import (
     AccessEvent, AccessEventChecksum,
     AuditEvent, AuditEventChecksum,
@@ -28,6 +37,9 @@ _STREAM_LOCKS = {
     "auth": 0x646A6576_0002,
     "access": 0x646A6576_0003,
 }
+
+
+_BATCH_SIZE = 1000
 
 
 def sha512(data: str) -> str:
@@ -57,18 +69,23 @@ class Command(BaseCommand):
                 .filter(~Exists(checksum_model.objects.using(db).filter(pk=OuterRef("pk"))))
                 .order_by("id")
             )
+            delay = float(getattr(settings, "EVENT_SEAL_DELAY", 60))
+            if delay > 0:
+                unsealed = unsealed.filter(id__lt=UUID7.lowest_at(time.time() - delay))
+
+            last = checksum_model.objects.using(db).order_by("-id").first()
+            last_global = last.global_chain if last else ""
+            if last:
+                late = unsealed.filter(id__lt=last.id).count()
+                if late:
+                    self.stdout.write(f"  {model.__name__}: {late} event(s) older than the sealed ones, not sealed")
+                unsealed = unsealed.filter(id__gt=last.id)
             if not unsealed.exists():
                 return 0
 
-            last_global = (
-                checksum_model.objects.using(db)
-                .order_by("-id")
-                .values_list("global_chain", flat=True)
-                .first()
-            ) or ""
-
             project_chains: dict = {}
             count = 0
+            batch = []
 
             for event in unsealed.iterator():
                 entry_hash = digest(event.canonical_data())
@@ -102,9 +119,14 @@ class Command(BaseCommand):
                         project_chains[event.project_id] = project_chain
                     kwargs["project_chain"] = project_chain
 
-                checksum_model(**kwargs).save(using=db)
+                batch.append(checksum_model(**kwargs))
+                if len(batch) >= _BATCH_SIZE:
+                    checksum_model.objects.using(db).bulk_create(batch)
+                    batch = []
                 last_global = global_chain
                 count += 1
+
+            checksum_model.objects.using(db).bulk_create(batch)
 
         self.stdout.write(f"  {model.__name__}: {count} checksum(s)")
         return count

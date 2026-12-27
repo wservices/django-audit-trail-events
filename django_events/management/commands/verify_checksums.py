@@ -91,17 +91,22 @@ def verify_stream(name, db=None):
     db = db or event_db()
 
     result = ChainResult(name)
-    checksums = {
-        c.id: c for c in checksum_model.objects.using(db).all()
-    }
-    matched_ids = set()
+    # Both are read in the order of the ids, side by side, to hold neither in
+    # memory. The checksums first: events sealed meanwhile then count as unsealed.
+    checksums = checksum_model.objects.using(db).order_by("id").iterator()
+    checksum = next(checksums, None)
     previous_global = ""
     previous_projects: dict = {}
     first_unsealed_seen = None
 
     for event in model.objects.using(db).order_by("id").iterator():
         result.events += 1
-        stored = checksums.get(event.id)
+        while checksum is not None and checksum.id < event.id:
+            result.orphaned_checksums.append(checksum.id)
+            checksum = next(checksums, None)
+        stored = None
+        if checksum is not None and checksum.id == event.id:
+            stored, checksum = checksum, next(checksums, None)
         if stored is None:
             result.unsealed += 1
             if first_unsealed_seen is None:
@@ -111,7 +116,6 @@ def verify_stream(name, db=None):
         if first_unsealed_seen is not None and result.first_unsealed_gap is None:
             result.first_unsealed_gap = first_unsealed_seen
 
-        matched_ids.add(event.id)
         result.sealed += 1
 
         entry = digest(event.canonical_data())
@@ -133,9 +137,9 @@ def verify_stream(name, db=None):
             elif stored.project_chain and result.first_bad_project_link is None:
                 result.first_bad_project_link = event.id
 
-    orphans = sorted(set(checksums.keys()) - matched_ids)
-    if orphans:
-        result.orphaned_checksums = orphans
+    while checksum is not None:
+        result.orphaned_checksums.append(checksum.id)
+        checksum = next(checksums, None)
 
     return result
 

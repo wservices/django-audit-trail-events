@@ -73,6 +73,7 @@ DATABASES["event_migrate"]["TEST"] = {"MIRROR": "default"}
 
 # The package's own knob: single-DB mode.
 EVENT_DB_ALIAS = "default"
+EVENT_SEAL_DELAY = 0  # the tests seal what they just recorded
 
 # Consumer-declared tracking registry (empty in the harness — auth models
 # are always registered by the package itself).

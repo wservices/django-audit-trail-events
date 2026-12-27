@@ -46,6 +46,12 @@ class UUID7(uuid.UUID):
         """UTC datetime extracted from the UUIDv7 timestamp."""
         return datetime.fromtimestamp(self.timestamp_ms / 1000, tz=timezone.utc)
 
+    @classmethod
+    def lowest_at(cls, timestamp: float) -> "UUID7":
+        """The lowest UUIDv7 of a Unix time in seconds, for range queries."""
+        ms = max(0, int(timestamp * 1000)) & 0xFFFF_FFFF_FFFF
+        return cls(int=(ms << 80) | (0x7 << 76) | (0b10 << 62))
+
     @staticmethod
     def range_prefix(date_str: str, start: bool = True) -> str:
         """Convert an ISO date string to a UUIDv7 hex prefix for range queries.

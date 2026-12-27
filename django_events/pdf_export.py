@@ -24,7 +24,7 @@ _SIGNATURE_LABELS: dict[int, str] = {
 }
 
 
-def render_events_pdf(events, *, filters: dict, category_map: dict, project_map: dict) -> bytes:
+def render_events_pdf(events, *, filters: dict, category_map: dict, project_map: dict, total: int | None = None) -> bytes:
     """Render a list of Event model instances to a PDF document.
 
     Args:
@@ -32,6 +32,7 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
         filters: dict of active filter labels for the metadata section.
         category_map: {category_id: category_name} lookup.
         project_map: {project_id: project_name} lookup.
+        total: how many events match; the header says so when some are missing.
 
     Returns:
         PDF file content as bytes.
@@ -50,6 +51,10 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
         action_label = _ACTION_LABELS.get(ev.action, str(ev.action))
         cat_name = category_map.get(ev.category_id, "")
         project_name = project_map.get(ev.project_id, "") if ev.project_id else ""
+
+        acting = ""
+        if ev.impersonator_login or ev.impersonator_name:
+            acting = f"<br/>Acting user: {escape(ev.impersonator_name or '')} ({escape(ev.impersonator_login or '')})"
 
         state_change = ""
         if ev.event_type in ("audit", "access"):
@@ -74,7 +79,7 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
               </tr>
               <tr>
                 <td><span class="field-label">User</span><br/>({escape(str(ev.user_id)) if ev.user_id else "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
-                <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}</td>
+                <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}{acting}</td>
                 <td><span class="field-label">Project</span><br/>{escape(project_name)}</td>
                 <td><span class="field-label">Table</span><br/>{escape(ev.table_name or "")}</td>
                 <td><span class="field-label">Object ID</span><br/>{escape(ev.object_id or "")}</td>
@@ -98,7 +103,7 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
               </tr>
               <tr>
                 <td><span class="field-label">User</span><br/>({escape(str(ev.user_id)) if ev.user_id else "N/A"}) {escape(ev.user_login or "SYSTEM")}</td>
-                <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}</td>
+                <td><span class="field-label">Full Name</span><br/>{escape(ev.user_name or "SYSTEM")}{acting}</td>
                 <td colspan="2"><span class="field-label">Description</span><br/>{escape(ev.description or "")}</td>
                 <td colspan="2"><span class="field-label">Reason</span><br/>{escape(ev.reason_custom_text or "")}</td>
               </tr>"""
@@ -118,6 +123,9 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
         event_blocks.append(block)
 
     events_html = "\n".join(event_blocks)
+    events_label = str(len(event_blocks))
+    if total is not None and total > len(event_blocks):
+        events_label = f"INCOMPLETE: the newest {len(event_blocks)} of {total}. Narrow the filters."
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -210,7 +218,7 @@ def render_events_pdf(events, *, filters: dict, category_map: dict, project_map:
     <table class="meta-table">
         <tr><td class="label">Exported at</td><td>{escape(now_str)}</td></tr>
         {filter_rows}
-        <tr><td class="label">Events</td><td>{len(event_blocks)}</td></tr>
+        <tr><td class="label">Events</td><td>{events_label}</td></tr>
     </table>
 
     {events_html}

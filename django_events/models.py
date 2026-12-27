@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -38,6 +39,19 @@ def _canonical_value(val):
     return str(val)
 
 
+def _storable(val):
+    """Replace what PostgreSQL refuses to store: NUL, lone surrogates, NaN."""
+    if isinstance(val, str):
+        return val.replace("\x00", "\ufffd").encode("utf-8", "replace").decode("utf-8")
+    if isinstance(val, float) and not math.isfinite(val):
+        return str(val)
+    if isinstance(val, dict):
+        return {_storable(k): _storable(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_storable(item) for item in val]
+    return val
+
+
 # ---------------------------------------------------------------------------
 # Abstract base
 # ---------------------------------------------------------------------------
@@ -57,7 +71,18 @@ class EventRecord(models.Model):
             using = kwargs.get("using") or self._state.db or event_db()
             if self.__class__.objects.using(using).filter(pk=self.pk).exists():
                 raise RuntimeError(f"{self.__class__.__name__} records are immutable.")
+        self._fit_columns()
         super().save(*args, **kwargs)
+
+    def _fit_columns(self):
+        """Shorten and clean values, as an event with odd content is better than none."""
+        for field in self._meta.concrete_fields:
+            if not isinstance(field, (models.CharField, models.TextField, models.JSONField)):
+                continue
+            val = _storable(getattr(self, field.attname))
+            if isinstance(val, str) and field.max_length:
+                val = val[:field.max_length]
+            setattr(self, field.attname, val)
 
     def delete(self, *args, **kwargs):
         raise RuntimeError(f"{self.__class__.__name__} records cannot be deleted.")

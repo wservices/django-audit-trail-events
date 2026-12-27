@@ -31,6 +31,8 @@ _COLUMNS = [
     ("User ID", lambda ev, **_: ev.user_id or ""),
     ("User Login", lambda ev, **_: ev.user_login or ""),
     ("User Full Name", lambda ev, **_: ev.user_name or ""),
+    ("Acting User Login", lambda ev, **_: ev.impersonator_login or ""),
+    ("Acting User Name", lambda ev, **_: ev.impersonator_name or ""),
     ("Project", lambda ev, **kw: kw["project_map"].get(ev.project_id, "") if ev.project_id else ""),
     ("Database", lambda ev, **_: ev.db_name or ""),
     ("Table", lambda ev, **_: ev.table_name or ""),
@@ -73,13 +75,14 @@ def _sanitize_csv_cell(value) -> str:
     return text
 
 
-def render_events_csv(events, *, category_map: dict, project_map: dict) -> str:
+def render_events_csv(events, *, category_map: dict, project_map: dict, total: int | None = None) -> str:
     """Render a list of Event model instances to CSV text.
 
     Args:
         events: iterable of Event (unified view) instances.
         category_map: {category_id: category_name} lookup.
         project_map: {project_id: project_name} lookup.
+        total: how many events match; a last row says so when some are missing.
 
     Returns:
         CSV file content as a string.
@@ -89,10 +92,15 @@ def render_events_csv(events, *, category_map: dict, project_map: dict) -> str:
 
     writer.writerow([col[0] for col in _COLUMNS])
 
+    rows = 0
     for ev in events:
+        rows += 1
         writer.writerow([
             _sanitize_csv_cell(col[1](ev, category_map=category_map, project_map=project_map))
             for col in _COLUMNS
         ])
+
+    if total is not None and total > rows:
+        writer.writerow([f"INCOMPLETE: the newest {rows} of {total} events. Narrow the filters."])
 
     return buf.getvalue()

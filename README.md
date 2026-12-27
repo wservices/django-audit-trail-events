@@ -75,6 +75,10 @@ EVENT_TRUSTED_PROXY_COUNT = 1
 # overwrites that header; otherwise the client chooses the id in the audit trail.
 EVENT_TRUST_REQUEST_ID = False
 
+# Optional: generate_checksums leaves the events of the last seconds to its next
+# run, as an older one may still be on its way into the database.
+EVENT_SEAL_DELAY = 60
+
 # Optional: automatic audit tracking for your models.
 EVENT_TRACKED_MODELS = [
     "myapp.Order",                       # plain registration

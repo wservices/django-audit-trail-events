@@ -17,6 +17,10 @@ from django_events.permissions import ModelPermission, effective_user
 from django_events.models import AuditEvent, AuthEvent, AccessEvent, Event, EventAction, EventCategory
 
 
+# Most events in one answer or export.
+EVENT_LIMIT = 500
+
+
 def _parse_int_param(value: str, name: str) -> int:
     try:
         return int(value)
@@ -83,6 +87,9 @@ class AuditEventSerializer(drf_serializers.Serializer):
     user_id = drf_serializers.UUIDField()
     user_login = drf_serializers.CharField()
     user_name = drf_serializers.CharField()
+    impersonator_id = drf_serializers.UUIDField()
+    impersonator_login = drf_serializers.CharField()
+    impersonator_name = drf_serializers.CharField()
     category_id = drf_serializers.IntegerField(source="category.id")
     category_name = drf_serializers.CharField(source="category.name")
     description = drf_serializers.CharField()
@@ -114,6 +121,9 @@ class AuthEventSerializer(drf_serializers.Serializer):
     user_id = drf_serializers.UUIDField()
     user_login = drf_serializers.CharField()
     user_name = drf_serializers.CharField()
+    impersonator_id = drf_serializers.UUIDField()
+    impersonator_login = drf_serializers.CharField()
+    impersonator_name = drf_serializers.CharField()
     category_id = drf_serializers.IntegerField(source="category.id")
     category_name = drf_serializers.CharField(source="category.name")
     description = drf_serializers.CharField()
@@ -143,6 +153,9 @@ class AccessEventSerializer(drf_serializers.Serializer):
     user_id = drf_serializers.UUIDField()
     user_login = drf_serializers.CharField()
     user_name = drf_serializers.CharField()
+    impersonator_id = drf_serializers.UUIDField()
+    impersonator_login = drf_serializers.CharField()
+    impersonator_name = drf_serializers.CharField()
     category_id = drf_serializers.IntegerField(source="category.id")
     category_name = drf_serializers.CharField(source="category.name")
     description = drf_serializers.CharField()
@@ -242,6 +255,9 @@ class EventSerializer(drf_serializers.Serializer):
     user_id = drf_serializers.UUIDField()
     user_login = drf_serializers.CharField()
     user_name = drf_serializers.CharField()
+    impersonator_id = drf_serializers.UUIDField()
+    impersonator_login = drf_serializers.CharField()
+    impersonator_name = drf_serializers.CharField()
     category_id = drf_serializers.IntegerField()
     description = drf_serializers.CharField()
     remote_ip = drf_serializers.CharField()
@@ -383,14 +399,16 @@ class EventViewSet(viewsets.ViewSet):
     def list(self, request):
         qs, _ = self._filtered_queryset(request)
         cat_map = self._category_map(qs)
-        data = qs[:500]
+        data = qs[:EVENT_LIMIT]
         serializer = EventSerializer(data, many=True, context={"category_map": cat_map})
-        return Response(serializer.data)
+        # The newest EVENT_LIMIT events; the header tells how many match.
+        return Response(serializer.data, headers={"X-Total-Count": str(qs.count())})
 
     def _export_data(self, request):
         """Shared helper: apply filters, fetch events, and build lookup maps."""
         qs, filters = self._filtered_queryset(request)
-        data = list(qs[:500])
+        data = list(qs[:EVENT_LIMIT])
+        total = qs.count() if len(data) == EVENT_LIMIT else len(data)
         cat_map = self._category_map(qs)
 
         project_ids = {ev.project_id for ev in data if ev.project_id}
@@ -408,7 +426,7 @@ class EventViewSet(viewsets.ViewSet):
             except (ImportError, LookupError):
                 project_map = {}
 
-        return data, filters, cat_map, project_map
+        return data, filters, cat_map, project_map, total
 
     def _log_export(self, request, filters, format_label):
         """Log an export AccessEvent."""
@@ -437,13 +455,14 @@ class EventViewSet(viewsets.ViewSet):
         """Export filtered events as a PDF document."""
         from django_events.pdf_export import render_events_pdf
 
-        data, filters, cat_map, project_map = self._export_data(request)
+        data, filters, cat_map, project_map, total = self._export_data(request)
 
         pdf_bytes = render_events_pdf(
             data,
             filters=filters,
             category_map=cat_map,
             project_map=project_map,
+            total=total,
         )
 
         self._log_export(request, filters, "PDF")
@@ -457,12 +476,13 @@ class EventViewSet(viewsets.ViewSet):
         """Export filtered events as a CSV file."""
         from django_events.csv_export import render_events_csv
 
-        data, filters, cat_map, project_map = self._export_data(request)
+        data, filters, cat_map, project_map, total = self._export_data(request)
 
         csv_text = render_events_csv(
             data,
             category_map=cat_map,
             project_map=project_map,
+            total=total,
         )
 
         self._log_export(request, filters, "CSV")

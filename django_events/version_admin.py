@@ -95,6 +95,13 @@ class EventVersionAdmin:
     def _get_table_name(self):
         return self.model._meta.db_table
 
+    def _exists_outside_queryset(self, object_id):
+        """Whether an object that ``get_queryset`` hides from the user exists."""
+        try:
+            return self.model._base_manager.filter(pk=object_id).exists()
+        except (TypeError, ValueError, ValidationError):
+            return False
+
     def _get_events_for_object(self, object_id):
         return (
             AuditEvent.objects.using(event_db())
@@ -338,22 +345,53 @@ class EventVersionAdmin:
 
         return value
 
-    def _restore_object(self, snapshot, object_id=None, is_recovery=False):
+    def _editable_fields(self, request, obj):
+        """Names of the fields the user may set in the admin form, or None for all.
+
+        A revert or a recovery writes to the model directly, so without this it
+        would also restore what the form hides or shows as read-only, such as a
+        withdrawn superuser flag.
+        """
+        if request.user.is_superuser:
+            return None
+        return set(self.get_form(request, obj, change=True).base_fields)
+
+    def _warn_skipped(self, request, skipped):
+        if skipped:
+            messages.warning(
+                request,
+                "Not restored, as you may not edit these fields: " + ", ".join(sorted(skipped)),
+            )
+
+    def _restore_object(self, snapshot, object_id=None, is_recovery=False, request=None):
         """Restore a model instance from a snapshot dict.
 
         For revert: updates the existing object (``object_id`` required).
         For recovery: creates a new object with the original PK.
+        With *request*, only fields the user may edit are written.
 
         Returns the saved instance.
         """
-        from django_events.tracking import _excluded_fields_for
+        from django_events.tracking import _excluded_fields_for, _model_to_dict
 
         excluded = _excluded_fields_for(self.model)
         field_map = {f.name: f for f in self.model._meta.concrete_fields}
         kwargs = {}
+        editable = None
+        if request is not None:
+            target = self.model() if is_recovery else self.model.objects.get(pk=object_id)
+            editable = self._editable_fields(request, target)
+        current = {} if is_recovery or editable is None else _model_to_dict(target)
+        skipped = set()
 
         for field_name, value in snapshot.items():
             if field_name in excluded:
+                continue
+            if editable is not None and field_name not in editable and not (
+                is_recovery and field_name == self.model._meta.pk.name
+            ):
+                if field_name in field_map and (is_recovery or current.get(field_name) != value):
+                    skipped.add(field_name)
                 continue
             field_obj = field_map.get(field_name)
             if not field_obj:
@@ -394,6 +432,8 @@ class EventVersionAdmin:
             # Restore auto_now_add fields (e.g. created_at) to original values
             auto_now_add_updates = {}
             for fname, val in snapshot.items():
+                if editable is not None and fname not in editable:
+                    continue
                 fobj = field_map.get(fname)
                 if fobj and getattr(fobj, "auto_now_add", False) and val is not None:
                     auto_now_add_updates[fname] = self._deserialize_field(fobj, val)
@@ -406,6 +446,9 @@ class EventVersionAdmin:
                 setattr(instance, attr, val)
             instance.save()
 
+        if request is not None:
+            self._warn_skipped(request, skipped)
+
         # Rebuild MPTT tree if applicable
         try:
             from mptt.models import MPTTModel
@@ -416,9 +459,17 @@ class EventVersionAdmin:
 
         return instance
 
-    def _restore_m2m(self, instance, m2m_state):
-        """Restore M2M relationships, skipping missing related objects."""
+    def _restore_m2m(self, instance, m2m_state, request=None):
+        """Restore M2M relationships, skipping missing related objects.
+
+        With *request*, only relations the user may edit are written.
+        """
         m2m_fields = {f.name: f for f in self._get_m2m_fields()}
+        if request is not None:
+            editable = self._editable_fields(request, instance)
+            if editable is not None:
+                self._warn_skipped(request, set(m2m_state) & set(m2m_fields) - editable)
+                m2m_fields = {name: f for name, f in m2m_fields.items() if name in editable}
         for field_name, pk_list in m2m_state.items():
             field = m2m_fields.get(field_name)
             if not field:
@@ -484,6 +535,8 @@ class EventVersionAdmin:
         obj = self.get_object(request, unquoted_id)
         if not self.has_view_or_change_permission(request, obj):
             raise PermissionDenied
+        if obj is None and self._exists_outside_queryset(unquoted_id):
+            raise Http404("Audit event not found.")
         try:
             event = AuditEvent.objects.using(event_db()).get(
                 id=event_id,
@@ -580,11 +633,11 @@ class EventVersionAdmin:
 
         if request.method == "POST":
             try:
-                self._restore_object(target_snapshot, object_id=unquote(object_id))
+                self._restore_object(target_snapshot, object_id=unquote(object_id), request=request)
                 instance = self.model.objects.get(pk=unquote(object_id))
                 m2m_state = self._compute_m2m_state(object_id, up_to_event_id=event_id)
                 if m2m_state:
-                    self._restore_m2m(instance, m2m_state)
+                    self._restore_m2m(instance, m2m_state, request=request)
                 if hasattr(instance, "updated_by_id"):
                     self.model.objects.filter(pk=instance.pk).update(updated_by=request.user)
                 messages.success(
@@ -684,10 +737,10 @@ class EventVersionAdmin:
 
         if request.method == "POST":
             try:
-                instance = self._restore_object(snapshot, is_recovery=True)
+                instance = self._restore_object(snapshot, is_recovery=True, request=request)
                 m2m_state = self._compute_m2m_state(event.object_id, up_to_event_id=event_id)
                 if m2m_state:
-                    self._restore_m2m(instance, m2m_state)
+                    self._restore_m2m(instance, m2m_state, request=request)
                 messages.success(
                     request,
                     f"Successfully recovered {self.opts.verbose_name} #{instance.pk}.",
