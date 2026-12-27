@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The django-events validation ritual: checks + full suite on the single-DB
+# The django-audit-trail-events validation ritual: checks + full suite on the single-DB
 # harness, then the router-isolation suite on the dual-DB harness.
 # Requires: .venv (pip install -e .[dev]) and PostgreSQL server binaries.
 set -euo pipefail

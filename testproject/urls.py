@@ -1,4 +1,4 @@
-"""Harness URL configuration for the django-events test project."""
+"""Harness URL configuration for the django-audit-trail-events test project."""
 from django.contrib import admin
 from django.urls import include, path
 

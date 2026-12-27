@@ -1,4 +1,4 @@
-"""Security regression tests for django-events."""
+"""Security regression tests for django-audit-trail-events."""
 from __future__ import annotations
 
 import uuid

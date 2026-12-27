@@ -1,4 +1,4 @@
-# django-events
+# django-audit-trail-events
 
 Append-only, hash-chained **audit / auth / access event trail** for Django.
 For any project that needs tamper-evident, GxP / FDA 21 CFR Part 11 style
@@ -35,103 +35,40 @@ What you get:
 Plain Django naming throughout: the app label is `django_events`, tables are
 `django_events_auditevent` etc. — no custom label or table overrides.
 
+## Documentation
+
+<https://django-audit-trail-events.readthedocs.io/>, or the files in
+[docs](docs/index.md).
+
+The project was called `django-events` before version 0.3.0. The Python module
+is still `django_events`.
+
 ## Install
 
 ```bash
-pip install "django-events @ git+https://github.com/wservices/django-events.git@v0.1.0"
+pip install "django-audit-trail-events @ git+https://github.com/wservices/django-audit-trail-events.git@v0.3.0"
 ```
 
-Public repo (MIT) — until it lands on PyPI, install straight from the git
-tag.
-
-## Configure
-
-Minimal (single database):
+Not `django-events` from PyPI: that is another project.
 
 ```python
 INSTALLED_APPS += ["django_events"]
 
 MIDDLEWARE = [
-    "django_events.middleware.RequestIDMiddleware",   # first
-    # …
+    "django_events.middleware.RequestIDMiddleware",  # first
+    # ...
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django_events.middleware.AuditRequestMiddleware", # after auth
-    # …
+    "django_events.middleware.AuditRequestMiddleware",  # after authentication
 ]
 
-EVENT_DB_ALIAS = "default"   # collapse onto the primary database
-
-# Optional: logical database label written into the db_name field of rows.
-EVENT_DB_NAME = "myproject"
-
-# Optional: honor X-Forwarded-For / X-Real-IP when behind a trusted reverse proxy
-# (defaults to False, using REMOTE_ADDR so callers cannot spoof audit IPs).
-EVENT_TRUST_PROXY_HEADERS = False
-# How many proxies append an address to X-Forwarded-For (default 1). The client's
-# address is counted from the right, as the client can send entries of its own.
-EVENT_TRUSTED_PROXY_COUNT = 1
-
-# Optional: take the request id from X-Request-ID. Only when a proxy in front
-# overwrites that header; otherwise the client chooses the id in the audit trail.
-EVENT_TRUST_REQUEST_ID = False
-
-# Optional: generate_checksums leaves the events of the last seconds to its next
-# run, as an older one may still be on its way into the database.
-EVENT_SEAL_DELAY = 60
-
-# Optional: automatic audit tracking for your models.
+EVENT_DB_ALIAS = "default"  # or a separate database, see the documentation
 EVENT_TRACKED_MODELS = [
-    "myapp.Order",                       # plain registration
-    {"model": "myapp.Certificate",       # with options:
-     "category": "Certificate",          #   EventCategory name
-     "exclude": {"private_key"},         #   never snapshot these fields
-     "m2m": False},                      #   also track auto M2M throughs
+    "shop.Order",
+    {"model": "shop.Certificate", "exclude": {"private_key"}},
 ]
-
-# DRF (optional): log 401/403 as AuthEvent(UNAUTHORIZED_ACCESS)
-REST_FRAMEWORK["EXCEPTION_HANDLER"] = "django_events.exception_handler.audit_exception_handler"
-
-# URLs (optional): read-only event API
-#   path("api/event/", include("django_events.urls"))
 ```
 
-Dedicated database (hardened pattern — runtime role with SELECT+INSERT
-only, DDL through an owner alias):
-
-```python
-DATABASES = {
-    "default": …,
-    "event":         env.db("EVENT_DATABASE_URL"),
-    "event_migrate": env.db("EVENT_MIGRATE_DATABASE_URL"),  # same physical DB
-}
-DATABASE_ROUTERS = ["django_events.router.EventsDatabaseRouter"]
-EVENT_DB_ALIAS = "event"   # the default; may be omitted
-```
-
-Then `python manage.py migrate` (the migration includes a Postgres view —
-**SQLite is not supported**).
-
-## Using the services
-
-```python
-from django_events.services import log_audit, log_auth, log_access
-from django_events.models import AuditEvent
-
-log_audit(
-    action=AuditEvent.Action.UPDATE,
-    table_name="myapp_certificate",
-    object_id=cert.pk,
-    category_name="Certificate",
-    description="Certificate revoked.",
-    actor_label="token:example-backend",  # when no user can be resolved
-    request=request,                      # optional — picks X-Request-ID up
-)
-```
-
-Model tracking (`register_all()` runs at app ready): the user model and
-`auth.Group` are always tracked; django-guardian's object-permission models
-are tracked when guardian is installed; everything else comes from
-`EVENT_TRACKED_MODELS`.
+Then run `python manage.py migrate`. PostgreSQL is required.
 
 ## Development / validation ritual
 
@@ -154,4 +91,4 @@ or by hand:
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Copyright (c) 2026 django-events contributors.
+MIT, see [LICENSE](LICENSE).

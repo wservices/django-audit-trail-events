@@ -1,6 +1,6 @@
 """Migrate historical django-reversion Version rows into AuditEvent records.
 
-Imports ``django-reversion`` lazily so ``django-events`` has no hard runtime
+Imports ``django-reversion`` lazily so ``django-audit-trail-events`` has no hard runtime
 dependency on it. Each reversion ``Version`` is converted into an immutable
 ``AuditEvent`` whose UUIDv7 primary key encodes the original revision
 timestamp (top 48 bits) and a deterministic SHA-512 digest of the version PK

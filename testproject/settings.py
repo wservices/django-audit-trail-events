@@ -1,4 +1,4 @@
-"""Standalone harness for the django-events test suite (single database).
+"""Standalone harness for the django-audit-trail-events test suite (single database).
 
 Everything (including the event tables) lives in the one ``default``
 database via ``EVENT_DB_ALIAS = "default"`` — the single-database consumer
@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = "django-events-test-harness"
+SECRET_KEY = "django-audit-trail-events-test-harness"
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 

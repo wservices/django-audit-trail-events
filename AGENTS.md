@@ -1,4 +1,4 @@
-# AGENTS.md — django-events
+# AGENTS.md — django-audit-trail-events
 
 Instructions for AI coding agents working in this repository.
 
