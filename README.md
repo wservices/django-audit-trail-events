@@ -67,6 +67,9 @@ EVENT_DB_NAME = "myproject"
 # Optional: honor X-Forwarded-For / X-Real-IP when behind a trusted reverse proxy
 # (defaults to False, using REMOTE_ADDR so callers cannot spoof audit IPs).
 EVENT_TRUST_PROXY_HEADERS = False
+# How many proxies append an address to X-Forwarded-For (default 1). The client's
+# address is counted from the right, as the client can send entries of its own.
+EVENT_TRUSTED_PROXY_COUNT = 1
 
 # Optional: automatic audit tracking for your models.
 EVENT_TRACKED_MODELS = [

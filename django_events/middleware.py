@@ -5,6 +5,7 @@ event creation — usable from anywhere without passing parameters.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 import threading
 import uuid
@@ -140,23 +141,40 @@ def parse_user_agent(ua: str) -> tuple[str, str]:
 # Context helpers — usable from anywhere
 # ---------------------------------------------------------------------------
 
+def _valid_ip(value: str) -> str:
+    """Return *value* if it is an IP address, or an empty string."""
+    value = value.strip()
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return ""
+    return value
+
+
 def client_ip(request) -> str:
     """Return the client IP.
 
     Uses ``REMOTE_ADDR`` by default so untrusted callers cannot spoof their
     audit IP via ``X-Forwarded-For`` / ``X-Real-IP``. Set
     ``EVENT_TRUST_PROXY_HEADERS = True`` when Django sits behind a trusted
-    reverse proxy that strips and overwrites those headers.
+    reverse proxy that sets those headers.
+
+    A proxy appends the address it received the request from to
+    ``X-Forwarded-For``, so what the client sent itself is on the left. Counted
+    from the right, the address is the ``EVENT_TRUSTED_PROXY_COUNT``-th: 1 (the
+    default) with a single proxy. A proxy that is reached through a unix socket
+    adds no address and doesn't count. Too low a number records a proxy's
+    address; too high a number one of the client's choice.
     """
     if request is None:
         return ""
     if getattr(settings, "EVENT_TRUST_PROXY_HEADERS", False):
-        xff = request.META.get("HTTP_X_FORWARDED_FOR", "")
-        if xff:
-            first = xff.split(",", 1)[0].strip()
-            if first:
-                return first[:45]
-        real = request.META.get("HTTP_X_REAL_IP", "").strip()
+        count = max(int(getattr(settings, "EVENT_TRUSTED_PROXY_COUNT", 1) or 1), 1)
+        forwarded = request.META.get("HTTP_X_FORWARDED_FOR") or ""
+        addresses = [ip for ip in map(_valid_ip, forwarded.split(",")) if ip]
+        if addresses:
+            return addresses[-min(count, len(addresses))][:45]
+        real = _valid_ip(request.META.get("HTTP_X_REAL_IP") or "")
         if real:
             return real[:45]
     return (request.META.get("REMOTE_ADDR", "") or "")[:45]

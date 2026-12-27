@@ -141,6 +141,25 @@ class MiddlewareAndHoneypotSecurityTests(TestCase):
         with override_settings(EVENT_TRUST_PROXY_HEADERS=True):
             self.assertEqual(client_ip(req), "198.51.100.9")
 
+    def test_client_ip_is_not_one_the_client_sent(self):
+        """The proxy appends the real address; the client's own entries precede it."""
+
+        def recorded(forwarded, **settings):
+            headers = {"HTTP_X_FORWARDED_FOR": forwarded, "HTTP_X_REAL_IP": "203.0.113.5"}
+            req = RequestFactory().get("/", REMOTE_ADDR="127.0.0.1", **headers)
+            with override_settings(EVENT_TRUST_PROXY_HEADERS=True, **settings):
+                return client_ip(req)
+
+        self.assertEqual(recorded("127.0.0.1, 203.0.113.9"), "203.0.113.9")
+        self.assertEqual(recorded("not an address, 2001:db8::1, unix:"), "2001:db8::1")
+        # Behind a CDN that appends the client, too
+        chain = "127.0.0.1, 203.0.113.9, 192.0.2.7"
+        self.assertEqual(recorded(chain), "192.0.2.7")
+        self.assertEqual(recorded(chain, EVENT_TRUSTED_PROXY_COUNT=2), "203.0.113.9")
+        self.assertEqual(recorded("203.0.113.9", EVENT_TRUSTED_PROXY_COUNT=2), "203.0.113.9")
+        # Nothing usable in it
+        self.assertEqual(recorded("unix:, <script>"), "203.0.113.5")
+
     def test_sanitize_path_redacts_sensitive_query_params(self):
         cleaned = sanitize_path("/reset/?token=supersecret&otp=123456&page=2")
         self.assertIn("token=REDACTED", cleaned)
