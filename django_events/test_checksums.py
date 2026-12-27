@@ -146,6 +146,8 @@ class ChainVerificationTests(TestCase):
         self.assertFalse(verify_stream("audit").broken)
         self.assertFalse(verify_stream("access").broken)
 
+        # The chain follows the ids, which are random within one millisecond
+        e1, e2 = sorted((e1, e2), key=lambda event: str(event.pk))
         c1 = AuditEventChecksum.objects.get(pk=e1.pk)
         c2 = AuditEventChecksum.objects.get(pk=e2.pk)
         self.assertEqual(len(c1.project_chain), DIGEST_HEX_LENGTH)
