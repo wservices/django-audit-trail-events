@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import unicodedata
 
 from django_events.models import EventAction
 
@@ -44,13 +45,22 @@ _COLUMNS = [
 ]
 
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _is_ignorable(char: str) -> bool:
+    """Whitespace, control and invisible characters a spreadsheet may skip."""
+    return char.isspace() or unicodedata.category(char) in ("Cc", "Cf")
 
 
 def _sanitize_csv_cell(value) -> str:
     """Neutralize spreadsheet formula injection (CSV/DDE injection)."""
     text = "" if value is None else str(value)
-    stripped = text.lstrip(" ")
+    start = next((i for i, char in enumerate(text) if not _is_ignorable(char)), len(text))
+    if text[:1] in ("\t", "\r", "\n"):
+        return "'" + text
+    # NFKC turns full-width signs, which some spreadsheets accept, into plain ones.
+    stripped = unicodedata.normalize("NFKC", text[start:start + 1]) + text[start + 1:]
     if stripped and stripped[0] in _FORMULA_PREFIXES:
         # Allow plain negative numbers (e.g. -42, -3.14) without quoting.
         if stripped[0] == "-":

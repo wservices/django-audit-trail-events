@@ -11,7 +11,7 @@ from django.http import Http404, HttpResponse
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework.test import APIClient
 
-from django_events.csv_export import render_events_csv
+from django_events.csv_export import _sanitize_csv_cell, render_events_csv
 from django_events.honeypot import honeypot_view
 from django_events.middleware import RequestIDMiddleware, client_ip, sanitize_path
 from django_events.models import AccessEvent, AuditEvent, AuthEvent, Event
@@ -111,6 +111,17 @@ class PermissionAndAPISecurityTests(TestCase):
         self.assertIn("'+1+1", csv_text)
         self.assertIn("'@SUM(A1:A2)", csv_text)
 
+    def test_csv_formula_variants(self):
+        for text in (
+            "=1+1", " =1", "\n=1", "\r=1", "\t=1", "\u00a0=1", "\ufeff=1", "\x00=1",
+            "\uff1d1+1", "\uff0b1", "\uff0d1+1", "\uff20SUM(A1)", "-1+cmd",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(_sanitize_csv_cell(text), "'" + text)
+        for text in ("", " ", "-42", "-3.14", "plain = text", "user@example.com", "a\n=1"):
+            with self.subTest(text=text):
+                self.assertEqual(_sanitize_csv_cell(text), text)
+
     def test_pdf_escapes_uuid_and_html(self):
         ev = log_audit(
             action=AuditEvent.Action.CREATE,
@@ -133,6 +144,17 @@ class MiddlewareAndHoneypotSecurityTests(TestCase):
         resp = mw(req)
         self.assertEqual(resp.status_code, 200)
         uuid.UUID(resp["X-Request-ID"])  # valid UUID generated
+
+    def test_request_id_is_not_the_clients_choice(self):
+        chosen = "11111111-2222-4333-8444-555555555555"
+        mw = RequestIDMiddleware(lambda r: HttpResponse("ok"))
+
+        def request_id():
+            return mw(RequestFactory().get("/", HTTP_X_REQUEST_ID=chosen))["X-Request-ID"]
+
+        self.assertNotEqual(request_id(), chosen)
+        with override_settings(EVENT_TRUST_REQUEST_ID=True):
+            self.assertEqual(request_id(), chosen)
 
     def test_client_ip_ignores_xff_unless_trusted(self):
         rf = RequestFactory()

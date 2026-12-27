@@ -301,16 +301,18 @@ class override_current_user:
 class RequestIDMiddleware:
     """Attach a stable request ID to each request for audit logging.
 
-    Reads X-Request-ID from the incoming request header if present,
-    otherwise generates a new UUID. Stores it as ``request.request_id``
-    and echoes it back in the response header.
+    Generates a new UUID, stores it as ``request.request_id`` and returns it in
+    the X-Request-ID response header. The header of the incoming request is
+    ignored, as the client could choose the id its audit records carry. Set
+    ``EVENT_TRUST_REQUEST_ID = True`` only when a proxy in front overwrites it.
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        incoming = request.META.get("HTTP_X_REQUEST_ID")
+        trusted = getattr(settings, "EVENT_TRUST_REQUEST_ID", False)
+        incoming = request.META.get("HTTP_X_REQUEST_ID") if trusted else None
         try:
             request.request_id = uuid.UUID(incoming) if incoming else uuid.uuid4()
         except (ValueError, AttributeError):

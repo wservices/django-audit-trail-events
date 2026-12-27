@@ -19,7 +19,7 @@ What you get:
   read-only viewsets, CSV and PDF audit-trail export.
 - **Admin**: read-only event browsers plus `EventVersionAdmin`, an
   event-backed per-object history / revert / recover mixin.
-- **Middleware**: `RequestIDMiddleware` (assigns/echoes `X-Request-ID`) and
+- **Middleware**: `RequestIDMiddleware` (assigns an id, returned as `X-Request-ID`) and
   `AuditRequestMiddleware` (thread-local request so signal handlers and
   `log_*` services attribute events without threading `request` through).
 - **Honeypot** view logging scanning/credential-stuffing as
@@ -70,6 +70,10 @@ EVENT_TRUST_PROXY_HEADERS = False
 # How many proxies append an address to X-Forwarded-For (default 1). The client's
 # address is counted from the right, as the client can send entries of its own.
 EVENT_TRUSTED_PROXY_COUNT = 1
+
+# Optional: take the request id from X-Request-ID. Only when a proxy in front
+# overwrites that header; otherwise the client chooses the id in the audit trail.
+EVENT_TRUST_REQUEST_ID = False
 
 # Optional: automatic audit tracking for your models.
 EVENT_TRACKED_MODELS = [
