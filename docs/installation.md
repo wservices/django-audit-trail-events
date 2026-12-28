@@ -2,10 +2,10 @@
 
 ## Install the package
 
-Install it from its Git tag:
+Install it from PyPI:
 
 ```bash
-pip install "django-audit-trail-events @ git+https://github.com/wservices/django-audit-trail-events.git@v0.3.0"
+pip install django-audit-trail-events
 ```
 
 ```{warning}

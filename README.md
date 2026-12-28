@@ -46,7 +46,7 @@ is still `django_events`.
 ## Install
 
 ```bash
-pip install "django-audit-trail-events @ git+https://github.com/wservices/django-audit-trail-events.git@v0.3.0"
+pip install django-audit-trail-events
 ```
 
 Not `django-events` from PyPI: that is another project.
